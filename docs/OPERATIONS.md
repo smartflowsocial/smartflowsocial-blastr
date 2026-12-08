@@ -24,10 +24,18 @@ See the [First-time setup](../README.md#first-time-setup-before-first-deploy) an
 - **Ingress latency:** p95 of time from POST /event request start to response &lt; 500 ms (excluding downstream relay calls; only validation, entitlement, rate limit, dedupe, job create, enqueue).
 - **Fanout success rate:** For entitled events that reach the queue, &gt; 99% of jobs complete with at least one successful relay delivery (success or partial status).
 - **Queue processing lag:** Time from enqueue to start of fanout &lt; 1 min under normal load.
+- **Invocation failures:** In any one-hour window, page on an uncaught exception, a CPU or memory limit, or an internal error. Page when load sheds are more than 0.1% of requests. Client disconnects and response-stream disconnects are the write-only socket closing, and they do not page.
 
 These are targets for tuning and alerting; adjust thresholds to your environment.
 
 ## Runbooks
+
+### Invocation chart shows disconnects or load sheds
+
+- **Symptom:** The Workers metrics page lists many `clientDisconnected` and `responseStreamDisconnected` rows, and a smaller `loadShed` count.
+- **Disconnects:** The socket on `/` and `/ws` closes after one `EVENT`, or after 15 seconds with no `EVENT`. A client that hangs up first is `clientDisconnected`. The relay closing the socket is `responseStreamDisconnected`. The job is already handed to `waitUntil` before that close. Leave this behavior in place. Keeping the socket open makes the isolate eviction count as a failure.
+- **Page:** Run `pnpm alerts:invocations`. It exits 1 when the last hour has any `scriptThrewException`, `exceededCpu`, `exceededMemory`, `exceededResources`, or `internalError`, or when `loadShed` requests are more than 0.1% of requests. It exits 0 when the only non-success rows are socket closes. The same check runs hourly in `.github/workflows/invocation-alerts.yml`. The token needs Account Analytics Read.
+- **When load sheds stay over 0.1%:** The next code change is the WebSocket Hibernation API, so an idle socket does not hold an invocation for 15 seconds. Do not raise `cpu_ms` for this signal. Those requests never reached the worker, so the client has to retry.
 
 ### Health / readiness failing
 
