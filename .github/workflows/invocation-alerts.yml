@@ -1,0 +1,31 @@
+name: Invocation alerts
+
+# Pages when production invocations in the last hour are real failures,
+# or when load sheds exceed 0.1% of requests. Socket closes do not fail
+# this job. The deploy token needs Account Analytics Read.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  invocation-alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26.13.1"
+
+      - name: Check the last hour of invocation statuses
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-invocation-alerts.mjs

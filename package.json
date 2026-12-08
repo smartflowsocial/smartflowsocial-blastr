@@ -28,6 +28,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "provenance": "node scripts/check-source-provenance.mjs",
+    "alerts:invocations": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-invocation-alerts.mjs",
     "validate": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm provenance",
     "precheck": "pnpm lint && pnpm typecheck",
     "test": "vitest run",
