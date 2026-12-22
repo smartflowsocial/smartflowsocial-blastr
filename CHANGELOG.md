@@ -6,7 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+## 1.0.0-rc.2 — 2026-12-22
+
 - **Changed** — WebSocket ingress closes after every `NOTICE`, and closes with `["NOTICE", "idle timeout: EVENT required"]` if no `EVENT` arrives within 15 seconds. Idle Nostr sessions no longer stay open until the Workers runtime sheds the isolate.
+- **Release** — Publish qualified production code through immutable GitHub releases. The rollout preserves the current queue, cron schedules and routes.
 
 ## 1.0.0-rc.1 — 2026-11-20
 

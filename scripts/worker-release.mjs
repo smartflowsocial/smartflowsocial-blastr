@@ -127,12 +127,30 @@ async function run() {
       [
         "exec",
         "wrangler",
-        "deploy",
+        "versions",
+        "upload",
         "--keep-vars",
         "--tag",
         RELEASE_SHA.slice(0, 16),
         "--message",
         annotation,
+      ],
+      { stdio: "inherit" },
+    );
+    execFileSync(
+      "pnpm",
+      [
+        "exec",
+        "wrangler",
+        "versions",
+        "deploy",
+        "--version-tag",
+        RELEASE_SHA.slice(0, 16),
+        "--percentage",
+        "100",
+        "--message",
+        annotation,
+        "--yes",
       ],
       { stdio: "inherit" },
     );
