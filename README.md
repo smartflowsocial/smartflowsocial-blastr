@@ -7,7 +7,7 @@
 
 Blastr is the **SmartFlowSocial broadcast relay** — a write-focused managed Nostr relay that accepts signed Nostr events (WebSocket or HTTP), enforces **pubkey-scoped entitlement** (paid subscription), applies per-pubkey **relay policy** (blacklist/whitelist), and fans out to a bounded **system relay universe**—all keyed by the event author’s pubkey, so behavior is consistent from any client (SFS app, Damus, Coracle, etc.).
 
-Part of [SmartFlowSocial](https://smartflow.social). Related pieces: [app](https://github.com/smartflowsocial/smartflowsocial), [publisher](https://github.com/smartflowsocial/smartflowsocial-publisher), [Blossom](https://github.com/smartflowsocial/smartflowsocial-blossom), [cache worker](https://github.com/smartflowsocial/smartflowsocial-cache-worker).
+Part of [SmartFlowSocial](https://github.com/smartflowsocial/smartflowsocial). See also the [Blossom media gateway](https://github.com/smartflowsocial/smartflowsocial-blossom).
 
 **Why Blastr?** If you run a Nostr app and want paid subscribers to broadcast to a curated set of relays from any client (your app, Damus, etc.) with one consistent policy and entitlement check, Blastr is the relay in the middle: it gates by pubkey, resolves the relay set, and fans out asynchronously. [Nostr](https://nostr.com) is a decentralized protocol; see the [NIPs](https://github.com/nostr-protocol/nips) for the relay and event spec.
 
@@ -220,8 +220,6 @@ Then run `pnpm deploy` or use the Git integration.
 
 **If deploy says "KV namespace '...' not found":** Deploy from the Cloudflare account that should own the resources. Do not copy ids from another account into `wrangler.toml`.
 
-**Wrangler 4 (multiple environments):** To deploy production from Git, set the deploy command to `npx wrangler deploy --env=""`. For staging: `npx wrangler deploy --env=staging`.
-
 ---
 
 ## Setup (D1, KV, Queues)
@@ -349,3 +347,26 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run checks, write tests, and s
 SmartFlowSocial-authored source in the current tree is released under the [Unlicense](LICENSE). That dedication does not cover third-party dependencies, and it does not relicense older Git commits. Historical commits of this repository included files that were identical to Mutiny Wallet Blastr, which is MIT-licensed. Those files are not in the current tree. The MIT notice for them is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The comparison and the remaining questions are in [docs/SOURCE_PROVENANCE.md](docs/SOURCE_PROVENANCE.md).
 
 This project follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues through [SECURITY.md](SECURITY.md).
+
+## Hosted releases
+
+Open PRs against `main`. Lint, typecheck, integration tests, coverage and
+the secret scan must succeed on the exact released commit. Match the package
+version to a published immutable `vMAJOR.MINOR.PATCH` tag. Numbered `-rc.N`
+prereleases are eligible when deliberately published to production.
+
+The release workflow targets the production Worker with the `production`
+environment credentials. If a release was published with `GITHUB_TOKEN`,
+dispatch `release-deploy.yml` on `main` with its numeric `release_id`.
+The GitHub summary records the Worker version and deployment. Use the existing
+manual staging workflow for fixture tests against the isolated staging queue.
+Give each Worker deployment token the Editor role on its own Worker. Put the
+staging token in the main-only `staging` environment and a read-only Account
+Analytics token in the main-only `observability` environment. Verify the
+invocation probe before removing the legacy repository-wide deployment and
+analytics credentials.
+
+For emergency recovery, restore the previous qualified version in Cloudflare's
+Deployments view and check `https://blastr.smartflow.social/health`. Keep the
+D1 schema, bindings and queues in place and verify compatibility before restoring
+code. Routine releases leave D1 migrations to the documented operator procedure.

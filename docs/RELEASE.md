@@ -1,8 +1,8 @@
 # Release process
 
-Releases follow [semver](https://semver.org/). The current prerelease tag is `v1.0.0-rc.1`. Stable tags stay `v1.0.0`, `v1.1.0`, and so on. `v1.0.0-rc.1` is not stable `v1.0.0`.
+Releases follow [semver](https://semver.org/). Stable versions and intentionally qualified numbered release candidates can deploy production.
 
-Pushing a tag does not deploy the worker. Production deploy is the manual **Publish** workflow and requires `deploy-production`. Staging deploy is the manual **Publish Staging** workflow, uses `--env staging`, and requires `deploy-staging`. Staging uses `blastr-publish-jobs-staging` and `blastr-db-staging`. It does not use the production queue.
+Production deploys through **Deploy published release** after publication on GitHub. Staging remains a manual **Publish Staging** workflow using `--env staging`, the `blastr-publish-jobs-staging` queue, and the `blastr-db-staging` database.
 
 The changelog section `1.0.0 — 2025-03-12` is a historical baseline. It is not GitHub Release `v1.0.0`.
 
@@ -25,14 +25,4 @@ git archive --format=tar.gz --prefix=blastr/ HEAD -o blastr-snapshot.tar.gz
 2. **Update CHANGELOG.md:** Replace the **Unreleased** heading with the new version and date (e.g. `## 1.1.0 — 2025-03-15`). Add an empty **Unreleased** section again for future entries.
 3. **Commit:** e.g. `Release v1.1.0`.
 4. **Tag:** `git tag -a v1.1.0 -m "v1.1.0"` and `git push origin v1.1.0`. Do not force-update an existing tag.
-5. **Deploy:** Do this only as a separate manual action. Pushing the tag does not deploy. Use **Publish** with `deploy-production` or **Publish Staging** with `deploy-staging`. Do not run either one for the `v1.0.0-rc.1` source release.
-
-## Optional: GitHub Actions release workflow
-
-You can add a workflow (e.g. `.github/workflows/release.yml`) that:
-
-- Triggers on `workflow_dispatch` with a version input.
-- Runs the full CI suite.
-- On success: checks out the tag or branch, runs `pnpm deploy` (or a deploy step), or triggers an external deploy.
-
-Until then, releases are manual: bump version and CHANGELOG, tag, and deploy using your existing process.
+5. **Publish:** Once the exact tagged commit has passed qualification, publish an immutable GitHub release. The workflow uploads and activates the released code while existing queue consumers, routes and schedules stay in service. See [Hosted releases](../README.md#hosted-releases) for replay, verification and rollback.

@@ -1,0 +1,195 @@
+import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { isNewer, productionVersion } from "./resolve-published-release.mjs";
+
+const {
+  CLOUDFLARE_API_TOKEN,
+  CLOUDFLARE_ACCOUNT_ID,
+  WORKER_NAME,
+  RELEASE_SHA,
+  RELEASE_TAG,
+} = process.env;
+const fullSha = /^[a-f0-9]{40}$/;
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const annotation = `release ${RELEASE_TAG} ${RELEASE_SHA}`;
+
+function requireEvidence(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+async function workerApi(path) {
+  const base = `https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${WORKER_NAME}`;
+  const response = await fetch(base + path, {
+    headers: { Authorization: `Bearer ${CLOUDFLARE_API_TOKEN}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(20000),
+  });
+  requireEvidence(
+    response.ok,
+    `Cloudflare API returned HTTP ${response.status} for ${path}`,
+  );
+  const data = await response.json();
+  requireEvidence(data.success, `Cloudflare could not confirm ${path}`);
+  return data.result;
+}
+
+async function activeDeployment() {
+  const { deployments } = await workerApi("/deployments");
+  const deployment = deployments[0];
+  const version = deployment?.versions[0];
+  requireEvidence(
+    uuid.test(deployment?.id) &&
+      deployment.versions.length === 1 &&
+      version?.percentage === 100 &&
+      uuid.test(version.version_id),
+    "Expected one active Worker version",
+  );
+  const details = await workerApi(`/versions/${version.version_id}`);
+  return {
+    deployment: deployment.id,
+    id: version.version_id,
+    tag: details.annotations?.["workers/tag"],
+    message: details.annotations?.["workers/message"],
+  };
+}
+
+function requireForward(active) {
+  const current = /^release (v\S+) ([a-f0-9]{40})$/.exec(active.message ?? "");
+  let liveSha;
+  if (current) {
+    const version = (tag_name) =>
+      productionVersion(
+        {
+          tag_name,
+          draft: false,
+          published_at: true,
+          immutable: true,
+          prerelease: tag_name.includes("-rc."),
+        },
+        true,
+      );
+    const previous = version(current[1]);
+    const next = version(RELEASE_TAG);
+    requireEvidence(
+      previous && next && isNewer(next, previous),
+      "The release must advance the live version",
+    );
+    liveSha = current[2];
+  } else if (
+    active.id === process.env.BASELINE_WORKER_VERSION &&
+    fullSha.test(process.env.BASELINE_SHA)
+  ) {
+    liveSha = process.env.BASELINE_SHA;
+  } else if (
+    process.env.ALLOW_LEGACY_SHA_TAG === "true" &&
+    /^[a-f0-9]{16}$/.test(active.tag)
+  ) {
+    liveSha = execFileSync(
+      "git",
+      ["rev-parse", "--verify", `${active.tag}^{commit}`],
+      { encoding: "utf8" },
+    ).trim();
+  }
+  requireEvidence(
+    fullSha.test(liveSha),
+    "Unknown live Worker lineage; reconcile the active version before retrying",
+  );
+  execFileSync("git", ["merge-base", "--is-ancestor", liveSha, RELEASE_SHA], {
+    stdio: "ignore",
+  });
+}
+
+async function run() {
+  requireEvidence(
+    CLOUDFLARE_API_TOKEN &&
+      /^[a-f0-9]{32}$/.test(CLOUDFLARE_ACCOUNT_ID) &&
+      /^[a-z0-9-]+$/.test(WORKER_NAME),
+    "Expected Cloudflare production credentials and Worker name",
+  );
+  requireEvidence(
+    fullSha.test(RELEASE_SHA) && /^v[0-9.]+(?:-rc\.[0-9]+)?$/.test(RELEASE_TAG),
+    "Expected validated release identity",
+  );
+  requireEvidence(
+    execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim() ===
+      RELEASE_SHA,
+    "Checkout differs from published release",
+  );
+
+  let active = await activeDeployment();
+  if (
+    active.message !== annotation ||
+    active.tag !== RELEASE_SHA.slice(0, 16)
+  ) {
+    requireForward(active);
+    const findUpload = async () => {
+      const { items } = await workerApi("/versions");
+      return items.find(
+        ({ annotations }) =>
+          annotations?.["workers/message"] === annotation &&
+          annotations?.["workers/tag"] === RELEASE_SHA.slice(0, 16),
+      )?.id;
+    };
+    let version = await findUpload();
+    if (!version) {
+      execFileSync(
+        "pnpm",
+        [
+          "exec",
+          "wrangler",
+          "versions",
+          "upload",
+          "--env=",
+          "--keep-vars",
+          "--tag",
+          RELEASE_SHA.slice(0, 16),
+          "--message",
+          annotation,
+        ],
+        { stdio: "inherit" },
+      );
+      version = await findUpload();
+    }
+    requireEvidence(
+      uuid.test(version),
+      "Cloudflare did not list the exact uploaded release",
+    );
+    const unchanged = await activeDeployment();
+    requireEvidence(
+      unchanged.deployment === active.deployment,
+      "Active deployment changed during upload",
+    );
+    execFileSync(
+      "pnpm",
+      [
+        "exec",
+        "wrangler",
+        "versions",
+        "deploy",
+        `${version}@100%`,
+        "--env=",
+        "--message",
+        annotation,
+        "--yes",
+      ],
+      { stdio: "inherit" },
+    );
+    active = await activeDeployment();
+  }
+
+  requireEvidence(
+    active.message === annotation && active.tag === RELEASE_SHA.slice(0, 16),
+    "Active Worker version does not prove the released commit",
+  );
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    `Cloudflare Worker \`${WORKER_NAME}\`, deployment \`${active.deployment}\`, version \`${active.id}\`.\n`,
+  );
+  if (process.env.GITHUB_OUTPUT)
+    appendFileSync(process.env.GITHUB_OUTPUT, `version=${active.id}\n`);
+}
+
+run().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

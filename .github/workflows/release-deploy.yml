@@ -1,0 +1,116 @@
+name: Deploy published release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: ID of the published GitHub release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Route the published release to protected main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: gh workflow run release-deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f "release_id=$RELEASE_ID"
+
+  qualify:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Resolve immutable release and check its qualification
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          ALLOW_RELEASE_CANDIDATES: "true"
+          RELEASE_CHECKS: '{"ci.yml":["lint-and-typecheck","unit-and-integration-tests","coverage"],"secret-scan.yml":["Gitleaks"]}'
+        run: node scripts/resolve-published-release.mjs --resolve
+
+  deploy:
+    needs: qualify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: production-release
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.qualify.outputs.sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: candidate/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: candidate/.nvmrc
+          package-manager-cache: false
+      - name: Install release dependencies
+        working-directory: candidate
+        run: pnpm install --frozen-lockfile
+      - name: Verify the package version matches the release
+        working-directory: candidate
+        env:
+          RELEASE_TAG: ${{ needs.qualify.outputs.tag }}
+        run: node -e 'if ("v" + require("./package.json").version !== process.env.RELEASE_TAG) process.exit(1)'
+      - name: Recheck the release after entering the deployment queue
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          ALLOW_RELEASE_CANDIDATES: "true"
+          RELEASE_CHECKS: '{"ci.yml":["lint-and-typecheck","unit-and-integration-tests","coverage"],"secret-scan.yml":["Gitleaks"]}'
+        run: node trusted/scripts/resolve-published-release.mjs --resolve
+      - name: Deploy exact release and confirm its active Cloudflare version
+        id: worker
+        working-directory: candidate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CI: "true"
+          WRANGLER_SEND_METRICS: "false"
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          WORKER_NAME: smartflowsocial-blastr
+          BASELINE_WORKER_VERSION: cd1aa416-229b-42b2-9904-27c74c18f4ab
+          BASELINE_SHA: e67c7919aaaf7ab3f6bfea83af8c08cf67281c9c
+        run: |
+          node scripts/cloudflare-deploy-preflight.mjs
+          node ../trusted/scripts/worker-release.mjs
+      - name: Verify production liveness without publishing a relay event
+        run: |
+          curl --fail-with-body --retry 5 --retry-all-errors --max-time 10 --silent --show-error \
+            https://blastr.smartflow.social/health | jq -e '.status == "ok"'
