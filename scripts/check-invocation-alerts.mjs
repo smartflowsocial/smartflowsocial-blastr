@@ -78,8 +78,13 @@ async function cloudflareJson(token, url, init) {
   });
   const body = await response.json();
   if (!response.ok) {
+    const codes = Array.isArray(body?.errors)
+      ? body.errors.map((error) => error?.code).filter(Number.isInteger)
+      : [];
+    const evidence =
+      codes.length > 0 ? `, Cloudflare codes ${codes.join(", ")}` : "";
     failConfig(
-      `Invocation alert check could not call the Cloudflare API (HTTP ${String(response.status)}). The token needs Account Analytics Read. No token value was printed.`,
+      `Invocation alert check could not call the Cloudflare API (HTTP ${String(response.status)}${evidence}). Check Account Analytics Read and token validity.`,
     );
   }
   return body;
