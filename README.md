@@ -7,7 +7,7 @@
 
 Blastr is the **SmartFlowSocial broadcast relay** — a write-focused managed Nostr relay that accepts signed Nostr events (WebSocket or HTTP), enforces **pubkey-scoped entitlement** (paid subscription), applies per-pubkey **relay policy** (blacklist/whitelist), and fans out to a bounded **system relay universe**—all keyed by the event author’s pubkey, so behavior is consistent from any client (SFS app, Damus, Coracle, etc.).
 
-Part of [SmartFlowSocial](https://smartflow.social). Related pieces: [app](https://github.com/smartflowsocial/smartflowsocial), [publisher](https://github.com/smartflowsocial/smartflowsocial-publisher), [Blossom](https://github.com/smartflowsocial/smartflowsocial-blossom), [cache worker](https://github.com/smartflowsocial/smartflowsocial-cache-worker).
+Part of [SmartFlowSocial](https://github.com/smartflowsocial/smartflowsocial). See also the [Blossom media gateway](https://github.com/smartflowsocial/smartflowsocial-blossom).
 
 **Why Blastr?** If you run a Nostr app and want paid subscribers to broadcast to a curated set of relays from any client (your app, Damus, etc.) with one consistent policy and entitlement check, Blastr is the relay in the middle: it gates by pubkey, resolves the relay set, and fans out asynchronously. [Nostr](https://nostr.com) is a decentralized protocol; see the [NIPs](https://github.com/nostr-protocol/nips) for the relay and event spec.
 
