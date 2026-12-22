@@ -24,12 +24,17 @@ async function workerApi(path) {
     redirect: "error",
     signal: AbortSignal.timeout(20000),
   });
-  requireEvidence(
-    response.ok,
-    `Cloudflare API returned HTTP ${response.status} for ${path}`,
-  );
-  const data = await response.json();
-  requireEvidence(data.success, `Cloudflare could not confirm ${path}`);
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const codes = Array.isArray(data?.errors)
+      ? data.errors.map((error) => error?.code).filter(Number.isInteger)
+      : [];
+    const detail = codes.length > 0 ? ` (codes ${codes.join(", ")})` : "";
+    throw new Error(
+      `Cloudflare API returned HTTP ${response.status} for ${path}${detail}`,
+    );
+  }
+  requireEvidence(data?.success, `Cloudflare could not confirm ${path}`);
   return data.result;
 }
 
