@@ -122,20 +122,42 @@ async function run() {
     active.tag !== RELEASE_SHA.slice(0, 16)
   ) {
     requireForward(active);
-    execFileSync(
-      "pnpm",
-      [
-        "exec",
-        "wrangler",
-        "versions",
-        "upload",
-        "--keep-vars",
-        "--tag",
-        RELEASE_SHA.slice(0, 16),
-        "--message",
-        annotation,
-      ],
-      { stdio: "inherit" },
+    const findUpload = async () => {
+      const { items } = await workerApi("/versions");
+      return items.find(
+        ({ annotations }) =>
+          annotations?.["workers/message"] === annotation &&
+          annotations?.["workers/tag"] === RELEASE_SHA.slice(0, 16),
+      )?.id;
+    };
+    let version = await findUpload();
+    if (!version) {
+      execFileSync(
+        "pnpm",
+        [
+          "exec",
+          "wrangler",
+          "versions",
+          "upload",
+          "--env=",
+          "--keep-vars",
+          "--tag",
+          RELEASE_SHA.slice(0, 16),
+          "--message",
+          annotation,
+        ],
+        { stdio: "inherit" },
+      );
+      version = await findUpload();
+    }
+    requireEvidence(
+      uuid.test(version),
+      "Cloudflare did not list the exact uploaded release",
+    );
+    const unchanged = await activeDeployment();
+    requireEvidence(
+      unchanged.deployment === active.deployment,
+      "Active deployment changed during upload",
     );
     execFileSync(
       "pnpm",
@@ -144,10 +166,8 @@ async function run() {
         "wrangler",
         "versions",
         "deploy",
-        "--version-tag",
-        RELEASE_SHA.slice(0, 16),
-        "--percentage",
-        "100",
+        `${version}@100%`,
+        "--env=",
         "--message",
         annotation,
         "--yes",
