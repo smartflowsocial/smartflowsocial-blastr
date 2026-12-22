@@ -360,6 +360,11 @@ environment credentials. If a release was published with `GITHUB_TOKEN`,
 dispatch `release-deploy.yml` on `main` with its numeric `release_id`.
 The GitHub summary records the Worker version and deployment. Use the existing
 manual staging workflow for fixture tests against the isolated staging queue.
+Give each Worker deployment token the Editor role on its own Worker. Put the
+staging token in the main-only `staging` environment and a read-only Account
+Analytics token in the main-only `observability` environment. Verify the
+invocation probe before removing the legacy repository-wide deployment and
+analytics credentials.
 
 For emergency recovery, restore the previous qualified version in Cloudflare's
 Deployments view and check `https://blastr.smartflow.social/health`. Keep the
