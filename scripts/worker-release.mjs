@@ -104,6 +104,32 @@ function uploadWithExistingBindings(activeBindings) {
     }
   }
 
+  // Wrangler otherwise lists account queues before uploading. Send the live
+  // producer as upload metadata and leave the deployed consumer untouched.
+  const queueBindings = (rawConfig.queues?.producers ?? []).map(
+    ({ binding, queue, delivery_delay }) => {
+      const live = activeBindings?.find(({ name }) => name === binding);
+      requireEvidence(
+        live?.type === "queue" && live.queue_name === queue,
+        `Existing production queue does not match release configuration: ${binding}`,
+      );
+      return {
+        name: binding,
+        type: "queue",
+        queue_name: live.queue_name,
+        delivery_delay,
+      };
+    },
+  );
+  if (queueBindings.length) {
+    rawConfig.unsafe ??= {};
+    rawConfig.unsafe.bindings = [
+      ...(rawConfig.unsafe.bindings ?? []),
+      ...queueBindings,
+    ];
+  }
+  delete rawConfig.queues;
+
   const config = ".wrangler-release.json";
   writeFileSync(config, JSON.stringify(rawConfig), { flag: "wx", mode: 0o600 });
   try {
@@ -128,6 +154,24 @@ function uploadWithExistingBindings(activeBindings) {
     );
   } finally {
     unlinkSync(config);
+  }
+}
+
+function verifyBindings(activeBindings, uploadedBindings) {
+  const resourceKeys = {
+    d1: "id",
+    kv_namespace: "namespace_id",
+    queue: "queue_name",
+    secret_text: "name",
+  };
+  for (const live of activeBindings ?? []) {
+    const key = resourceKeys[live.type];
+    if (!key) continue;
+    const uploaded = uploadedBindings?.find(({ name }) => name === live.name);
+    requireEvidence(
+      uploaded?.type === live.type && live[key] && uploaded[key] === live[key],
+      `Uploaded version does not preserve production binding: ${live.name}`,
+    );
   }
 }
 
@@ -217,6 +261,8 @@ async function run() {
       uuid.test(version),
       "Cloudflare did not list the exact uploaded release",
     );
+    const uploaded = await workerApi(`/versions/${version}`);
+    verifyBindings(active.bindings, uploaded.resources?.bindings);
     const unchanged = await activeDeployment();
     requireEvidence(
       unchanged.deployment === active.deployment,
