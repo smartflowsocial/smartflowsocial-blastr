@@ -239,11 +239,16 @@ async function run() {
   );
 
   let active = await activeDeployment();
-  if (
-    active.message !== annotation ||
-    active.tag !== RELEASE_SHA.slice(0, 16)
-  ) {
+  const isActive =
+    active.message === annotation && active.tag === RELEASE_SHA.slice(0, 16);
+  if (!isActive) {
     requireForward(active);
+  }
+  if (process.argv.includes("--plan")) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `deploy=${!isActive}\n`);
+    if (!isActive) return;
+  }
+  if (!isActive) {
     const findUpload = async () => {
       const { items } = await workerApi("/versions");
       return items.find(
