@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { isNewer, productionVersion } from "./resolve-published-release.mjs";
 
 const {
@@ -55,7 +56,79 @@ async function activeDeployment() {
     id: version.version_id,
     tag: details.annotations?.["workers/tag"],
     message: details.annotations?.["workers/message"],
+    bindings: details.resources?.bindings,
   };
+}
+
+function uploadWithExistingBindings(activeBindings) {
+  const requireCandidate = createRequire(`${process.cwd()}/package.json`);
+  const { experimental_readRawConfig } = requireCandidate("wrangler");
+  const { rawConfig } = experimental_readRawConfig(
+    { config: "wrangler.toml" },
+    { useRedirectIfAvailable: false },
+  );
+  requireEvidence(
+    rawConfig.name === WORKER_NAME,
+    "Release targets a different Worker",
+  );
+
+  // The Worker-scoped token can read live bindings. Pin those IDs in a
+  // temporary config so Wrangler never needs to look up or provision D1/KV.
+  const resourceBindings = [
+    [
+      rawConfig.kv_namespaces,
+      "kv_namespace",
+      "namespace_id",
+      "id",
+      /^[a-f0-9]{32}$/,
+    ],
+    [rawConfig.d1_databases, "d1", "id", "database_id", uuid],
+  ];
+  for (const [
+    declared,
+    type,
+    liveKey,
+    configKey,
+    validId,
+  ] of resourceBindings) {
+    for (const binding of declared ?? []) {
+      const live = activeBindings?.find(({ name }) => name === binding.binding);
+      const id = live?.[liveKey];
+      requireEvidence(
+        live?.type === type &&
+          validId.test(id) &&
+          (binding[configKey] === undefined || binding[configKey] === id),
+        `Existing production binding does not match release configuration: ${binding.binding}`,
+      );
+      binding[configKey] = id;
+    }
+  }
+
+  const config = ".wrangler-release.json";
+  writeFileSync(config, JSON.stringify(rawConfig), { flag: "wx", mode: 0o600 });
+  try {
+    execFileSync(
+      "pnpm",
+      [
+        "exec",
+        "wrangler",
+        "versions",
+        "upload",
+        "--config",
+        config,
+        "--env=",
+        "--no-x-provision",
+        "--keep-vars",
+        "--tag",
+        RELEASE_SHA.slice(0, 16),
+        "--message",
+        annotation,
+      ],
+      { stdio: "inherit" },
+    );
+  } finally {
+    unlinkSync(config);
+  }
 }
 
 function requireForward(active) {
@@ -137,22 +210,7 @@ async function run() {
     };
     let version = await findUpload();
     if (!version) {
-      execFileSync(
-        "pnpm",
-        [
-          "exec",
-          "wrangler",
-          "versions",
-          "upload",
-          "--env=",
-          "--keep-vars",
-          "--tag",
-          RELEASE_SHA.slice(0, 16),
-          "--message",
-          annotation,
-        ],
-        { stdio: "inherit" },
-      );
+      uploadWithExistingBindings(active.bindings);
       version = await findUpload();
     }
     requireEvidence(
