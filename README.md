@@ -298,7 +298,7 @@ Coverage thresholds are enforced in `vitest.config.ts`.
 ## CI/CD
 
 - **CI** (`.github/workflows/ci.yml`) — On push/PR: validate, unit tests, integration tests, coverage. Uses Node 26.13.1 and pnpm 12.21.0 with frozen lockfile.
-- **Deploy** — Set `CF_API_TOKEN` (and optionally routes in `wrangler.toml`), then `pnpm deploy` or your own workflow. Staging: `pnpm deploy --env staging`.
+- **Deploy** — See [Hosted releases](#hosted-releases) for production. For a separate installation, use a Wrangler credential scoped to that Worker.
 
 ---
 
@@ -361,10 +361,9 @@ dispatch `release-deploy.yml` on `main` with its numeric `release_id`.
 The GitHub summary records the Worker version and deployment. Use the existing
 manual staging workflow for fixture tests against the isolated staging queue.
 Give each Worker deployment token the Editor role on its own Worker. Put the
-staging token in the main-only `staging` environment and a read-only Account
-Analytics token in the main-only `observability` environment. Verify the
-invocation probe before removing the legacy repository-wide deployment and
-analytics credentials.
+staging token in the main-only `staging` environment. The invocation probe uses
+the read-only `CLOUDFLARE_ANALYTICS_TOKEN` from the main-only `observability`
+environment. After rotating it, run the invocation probe to check access.
 
 For emergency recovery, restore the previous qualified version in Cloudflare's
 Deployments view and check `https://blastr.smartflow.social/health`. Keep the
