@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+## 1.0.0
+
+First stable release of the maintained Blastr relay fan-out service. Production deployment
+verifies the released Worker version and preserves queue bindings, routes, and schedules.
+
 ## 1.0.0-rc.2 — 2026-12-22
 
 - **Changed** — WebSocket ingress closes after every `NOTICE`, and closes with `["NOTICE", "idle timeout: EVENT required"]` if no `EVENT` arrives within 15 seconds. Idle Nostr sessions no longer stay open until the Workers runtime sheds the isolate.
