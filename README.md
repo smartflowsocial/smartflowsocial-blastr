@@ -5,9 +5,11 @@
 [![Node 26.13.1+](https://img.shields.io/badge/node-26.13.1%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![pnpm](https://img.shields.io/badge/maintained%20with-pnpm-cc00ff.svg)](https://pnpm.io/)
 
-Blastr is the **SmartFlowSocial broadcast relay** — a write-focused managed Nostr relay that accepts signed Nostr events (WebSocket or HTTP), enforces **pubkey-scoped entitlement** (paid subscription), applies per-pubkey **relay policy** (blacklist/whitelist), and fans out to a bounded **system relay universe**—all keyed by the event author’s pubkey, so behavior is consistent from any client (SFS app, Damus, Coracle, etc.).
-
-Part of [SmartFlowSocial](https://github.com/smartflowsocial/smartflowsocial). See also the [Blossom media gateway](https://github.com/smartflowsocial/smartflowsocial-blossom).
+Blastr is an optional write-focused broadcast relay for
+[SmartFlowSocial](https://github.com/smartflowsocial/smartflowsocial). It accepts signed Nostr
+events via WebSocket or HTTP, checks the author's pubkey entitlement and relay policy, and fans
+out to a curated relay set. The [standard SmartFlowSocial installation](https://smartflow.social/self-host/)
+publishes directly to configured relays. Deploy Blastr separately if you need managed relay fan-out.
 
 **Why Blastr?** If you run a Nostr app and want paid subscribers to broadcast to a curated set of relays from any client (your app, Damus, etc.) with one consistent policy and entitlement check, Blastr is the relay in the middle: it gates by pubkey, resolves the relay set, and fans out asynchronously. [Nostr](https://nostr.com) is a decentralized protocol; see the [NIPs](https://github.com/nostr-protocol/nips) for the relay and event spec.
 
@@ -201,6 +203,11 @@ See [docs/API.md](docs/API.md) for request/response details.
 
 ## First-time setup (before first deploy)
 
+For an independent Blastr deploy, use the [latest stable Blastr release](https://github.com/smartflowsocial/smartflowsocial-blastr/releases/latest)
+and its checked-in Cloudflare configuration. Configure a separate HTTPS Worker origin with your
+own D1, KV, queue, and admin token. Keep the token server-side. To connect a self-hosted application
+you operate, see the [SmartFlowSocial Blastr settings](https://github.com/smartflowsocial/smartflowsocial/blob/main/docs/reference/configuration.md#companion-services).
+
 Checked-in `wrangler.toml` does not contain Cloudflare resource ids. Wrangler 4 provisions the `PUBLISHED_NOTES` and `BLASTR_RATE_LIMIT` KV namespaces on deploy. D1 is declared as `blastr-db` (staging: `blastr-db-staging`). Production consumes `blastr-publish-jobs`. Staging consumes `blastr-publish-jobs-staging`. Do not point both workers at one queue. Do not paste invented ids into the file.
 
 **Production deploy checklist:** (1) Create the queue in the same Cloudflare account you deploy from; (2) Create the D1 databases and run migrations; (3) Set `API_TOKEN` with `wrangler secret put API_TOKEN` (and `--env staging` for staging). Do not commit the token. (4) Run `pnpm deploy`. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for runbooks.
@@ -326,7 +333,7 @@ Coverage thresholds are enforced in `vitest.config.ts`.
 | Issue                                             | What to check                                                                                                                                                                                      |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Clone / install fails**                         | Node.js 26.13.1 or newer and pnpm 12.21.0. Run `pnpm install` in the project root.                                                                                                                 |
-| **`pnpm start` fails or bindings missing**        | Ensure `wrangler.toml` has D1, KV, and Queue bindings; for local dev use `--local` in D1 execute and add preview IDs for KV. See [Setup (D1, KV, Queues)](#setup-d1-kv-queues).                    |
+| **`pnpm start` fails or bindings missing**        | Ensure `wrangler.toml` has D1, KV, and Queue bindings; for local dev use `--local` with D1 and Wrangler’s local KV bindings. See [Setup (D1, KV, Queues)](#setup-d1-kv-queues).                    |
 | **GET /ready returns 503**                        | D1, KV, or queue binding unreachable. Check names and IDs in `wrangler.toml`, run migrations for D1, confirm queue exists. See [docs/OPERATIONS.md](docs/OPERATIONS.md#health--readiness-failing). |
 | **POST /event rejected: "subscription required"** | The event’s `pubkey` must exist in `blastr_entitlements` with `status` `active` or `grace`. Add an entitlement via the admin API or seed the table.                                                |
 | **Events not reaching downstream relays**         | Check queue consumer logs and `blastr_publish_attempts` in D1. Fanout failures and poison messages are described in [docs/OPERATIONS.md](docs/OPERATIONS.md#fanout-failing-repeatedly).            |
